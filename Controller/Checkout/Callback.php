@@ -1,4 +1,5 @@
 <?php
+
 namespace Amwal\Pay\Controller\Checkout;
 
 use Magento\Framework\App\CsrfAwareActionInterface;
@@ -7,6 +8,7 @@ use Magento\Framework\App\Request\InvalidRequestException;
 use Amwal\Pay\Helper\AmwalPay;
 use Amwal\Pay\Model\AmwalPayCardsToken;
 use Amwal\Pay\Model\ResourceModel\AmwalPayCardsToken\CollectionFactory;
+
 class Callback extends \Magento\Framework\App\Action\Action implements CsrfAwareActionInterface
 {
     protected $order;
@@ -99,8 +101,8 @@ class Callback extends \Magento\Framework\App\Action\Action implements CsrfAware
      * @return \Magento\Framework\Controller\Result\Redirect
      */
     public function execute()
-    {   
-    
+    {
+
         if ($this->getRequest()->getMethod() === 'POST') {
             $this->callCloudNotification();
         } else if ($this->getRequest()->getMethod() === 'GET' && !empty($this->getRequest()->getParams())) {
@@ -146,12 +148,16 @@ class Callback extends \Magento\Framework\App\Action\Action implements CsrfAware
         $secureHashValue = $this->helper->generateStringForFilter($integrityParameters, $this->amwal->getConfigData("secret_key"));
         $integrityParameters['secureHashValue'] = $secureHashValue;
         $integrityParameters['secureHashValueOld'] = $params['secureHashValue'];
-
+        $secureHashValueOld = $params['secureHashValue'];
         $info = 'Old Hash -- ' . $params['secureHashValue'] . '  New Hash -- ' . $secureHashValue;
         $this->helper->addLogs($this->amwal->getConfigData("debug"), AMWAL_DEBUG_FILE, $info);
         $this->saveCardToken($customerId, $order);
         // Validate secure hash
-        if ($secureHashValue != $params['secureHashValue']) {
+        if (
+            empty($secureHashValueOld) ||
+            empty($secureHashValue) ||
+            !hash_equals((string) $secureHashValueOld, (string) $secureHashValue)
+        ) {
             $this->redirectWithError(__('Sorry, you are accessing wrong information'));
             return $response;
         }
@@ -160,7 +166,7 @@ class Callback extends \Magento\Framework\App\Action\Action implements CsrfAware
         // Handle payment approval or failure
         if ($params['responseCode'] === '00') {
             $response_url = $baseUrl . 'checkout/onepage/success';
-            $this->markOrderAsPaid($order, $orderId, $params['transactionId'], __('AmwalPay Payment Successful').' '.$info);
+            $this->markOrderAsPaid($order, $orderId, $params['transactionId'], __('AmwalPay Payment Successful') . ' ' . $info);
             $response->setUrl($response_url);
             return $response;
         } else {
@@ -187,7 +193,7 @@ class Callback extends \Magento\Framework\App\Action\Action implements CsrfAware
             $this->helper->addLogs($this->amwal->getConfigData("debug"), AMWAL_DEBUG_FILE, 'Merchant/Terminal mismatch');
             return 'Configuration mismatch';
         }
-        list($orderId, ) = explode('_', $json_data['MerchantReference']);
+        list($orderId,) = explode('_', $json_data['MerchantReference']);
         $order = $this->orderFactory->create()->loadByIncrementId($orderId);
         if (empty($order)) {
             return "Order is not found with #: $orderId";
@@ -211,9 +217,14 @@ class Callback extends \Magento\Framework\App\Action\Action implements CsrfAware
         $secureHashValue = $this->helper->generateStringForFilter($integrityParameters, $this->amwal->getConfigData("secret_key"));
         $integrityParameters['secureHashValue'] = $secureHashValue;
         $integrityParameters['secureHashValueOld'] = $json_data['SecureHash'];
+        $secureHashValueOld = $json_data['SecureHash'];
         $info = 'Old Hash -- ' . $json_data['SecureHash'] . '  New Hash -- ' . $secureHashValue;
         $this->helper->addLogs($this->amwal->getConfigData("debug"), AMWAL_DEBUG_FILE, $info);
-        if ($secureHashValue != $json_data['SecureHash']) {
+        if (
+            empty($secureHashValueOld) ||
+            empty($secureHashValue) ||
+            !hash_equals((string) $secureHashValueOld, (string) $secureHashValue)
+        ) {
             $this->helper->addLogs($this->amwal->getConfigData("debug"), AMWAL_DEBUG_FILE, 'Invalid Hash');
             return 'Invalid Hash';
         }
